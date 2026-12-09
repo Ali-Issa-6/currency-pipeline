@@ -50,7 +50,16 @@ services:
 
   airflow-init:
     <<: *airflow-common
-    command: ["bash", "-c", "airflow db migrate && airflow version"]
+    # Runs as root once: on Linux, Docker creates ./logs owned by root, so hand it
+    # to the Airflow user before anything writes task logs. Then migrate the DB.
+    user: "0:0"
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - >-
+        mkdir -p /opt/airflow/logs &&
+        chown -R "${AIRFLOW_UID:-50000}:0" /opt/airflow/logs &&
+        exec /entrypoint airflow db migrate
     restart: "no"
 
   airflow-apiserver:
