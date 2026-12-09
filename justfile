@@ -1,6 +1,5 @@
 # Task runner. Install: winget install Casey.Just   |   List recipes: just
 set windows-shell := ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
-set dotenv-load := false
 
 # List available recipes
 default:
@@ -14,6 +13,10 @@ setup:
 # Create .env from .env.example with freshly generated secrets (keeps an existing .env)
 env:
     uv run python -m egp_pipeline.tools.env_file
+
+# Create the MotherDuck database and schemas, then list them (needs MOTHERDUCK_TOKEN in .env)
+md-setup:
+    uv run --env-file .env python -m egp_pipeline.tools.warehouse_setup
 
 # Lint, format check and strict type check
 lint:
