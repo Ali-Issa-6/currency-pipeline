@@ -33,6 +33,10 @@ fmt:
 test *args:
     uv run pytest --cov {{args}}
 
+# Run only the tests that call the real APIs (network needed)
+test-live:
+    uv run pytest -m live
+
 # Everything CI runs on Python
 check: lint test
 
