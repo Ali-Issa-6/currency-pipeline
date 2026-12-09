@@ -69,8 +69,10 @@ def write_reports(results: dict, out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     generated_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     payload = {"generated_at": generated_at, "results": results}
-    (out_dir / "coverage.json").write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
-    (out_dir / "coverage.md").write_text(_markdown(results, generated_at), encoding="utf-8")
+    # newline="\n": LF on every OS, matching .gitattributes, so pre-commit never rewrites the reports.
+    (out_dir / "coverage.json").write_text(json.dumps(payload, indent=2, default=str) + "\n",
+                                           encoding="utf-8", newline="\n")
+    (out_dir / "coverage.md").write_text(_markdown(results, generated_at), encoding="utf-8", newline="\n")
 
 
 def main() -> int:

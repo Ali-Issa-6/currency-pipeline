@@ -34,6 +34,16 @@ class RunAllTest(unittest.TestCase):
             self.assertIn("reachable", md)
             self.assertIn("hello", md)
 
+    def test_reports_use_lf_and_end_with_newline(self):
+        results = run_probe.run_all({"ok_src": ok_probe})
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            run_probe.write_reports(results, out)
+            for name in ("coverage.json", "coverage.md"):
+                raw = (out / name).read_bytes()
+                self.assertNotIn(b"\r\n", raw, name)
+                self.assertTrue(raw.endswith(b"\n"), name)
+
     def test_exit_code_reflects_failures(self):
         self.assertEqual(run_probe.exit_code({"a": {"status": "ok"}}), 0)
         self.assertEqual(run_probe.exit_code({"a": {"status": "failed"}}), 1)
