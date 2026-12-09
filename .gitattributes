@@ -1,0 +1,7 @@
+# Store and check out text files with LF so shell scripts and YAML work
+# the same in Docker, CI and on Windows.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.duckdb binary
