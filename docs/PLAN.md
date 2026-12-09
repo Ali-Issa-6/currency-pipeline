@@ -1,8 +1,10 @@
 # EGP Value Pipeline — Project Plan
 
-> Status: **v3, updated with phase 0 findings (section 0)** · Phase: phase 0 done, awaiting approval for phase 1 · Last updated: 2026-12-09
+> Status: **v4, serving stack changed to MotherDuck + Evidence** · Phase: phase 1 done and merged into develop, awaiting approval for phase 2 · Last updated: 2026-12-09
 >
-> Decisions taken: **Airflow** for orchestration · **Looker Studio** for the dashboard, so **BigQuery** is the serving warehouse (DuckDB stays for local dev and CI) · **derived gold history** where daily gold in EGP isn't available · quote currencies **USD, EUR, GBP, SAR, AED, CNY**.
+> Decisions taken: **Airflow** for orchestration · **MotherDuck** (hosted DuckDB, free plan) is the prod warehouse, so **DuckDB is the only SQL dialect** (local dev, CI and prod) · **Evidence** builds the dashboard as a static site on **GitHub Pages** (public repo) · **derived gold history** where daily gold in EGP isn't available · quote currencies **USD, EUR, GBP, SAR, AED, CNY**.
+>
+> Why v4 dropped BigQuery and Looker Studio (2026-12-09): activating Google Cloud billing from Egypt requires a $30 prepayment and Egyptian tax registration, which is not reasonable for a personal project. The BigQuery sandbox (no billing) deletes tables and partitions after 60 days and blocks DML, which breaks the historical data and incremental loads. MotherDuck's free plan needs no card.
 
 ## Working agreement (standing rules)
 
@@ -77,28 +79,26 @@ currency-api only has daily history for recent years, so it can't show gold thro
 ```
            ┌───────────────────────────── Apache Airflow 3 (Docker) ─────────────────────────────┐
            │                                                                                      │
-Frankfurter│─► extract ─► validate (pydantic) ─► land raw JSON (GCS / local) ─► load raw.* table ─┐ │
-currency-api─► extract ─► validate ─────────────► land raw JSON ───────────────► load raw.*  ───┤ │
-gold USD  ─│─► extract ─► validate ─────────────► land raw JSON ───────────────► load raw.*  ───┤ │
-World Bank │─► extract ─► validate ─────────────► land raw JSON ───────────────► load raw.*  ───┤ │
+Frankfurter│─► extract ─► validate (pydantic) ─► land raw JSON (data/raw) ─► load raw.* table ────┐ │
+currency-api─► extract ─► validate ─────────────► land raw JSON ───────────► load raw.*  ───────┤ │
+gold USD  ─│─► extract ─► validate ─────────────► land raw JSON ───────────► load raw.*  ───────┤ │
+World Bank │─► extract ─► validate ─────────────► land raw JSON ───────────► load raw.*  ───────┤ │
            │                                                                                    │ │
            │        Airflow Assets fire when raw tables update ──► dbt build (Cosmos task group)◄┘ │
            │                     staging ─► intermediate ─► marts (star schema) ─► analytics        │
            └────────────────────────────────────────────────────────────────┬───────────────────────┘
                                                                             ▼
-                                      BigQuery (prod)  ──►  Looker Studio dashboard (free)
-                                      DuckDB  (local dev + CI, same dbt project)
+            MotherDuck (prod, hosted DuckDB)  ──►  Evidence build (GitHub Actions)  ──►  GitHub Pages
+            DuckDB file (local dev + CI)          same dbt project, same SQL dialect
 ```
 
 **Layers**
 
 1. **Extract**: small Python clients, one per source, with retries and backoff. They return validated pydantic objects. Anything that doesn't match the contract fails loudly.
-2. **Land (bronze)**: raw API responses are written unchanged as JSON to `{RAW_STORE_URL}/{source}/{partition}.json`. In prod that is a GCS bucket and locally it's `data/raw/`. Raw files are immutable, so we can re-load without calling the APIs again.
-3. **Load (raw dataset)**: flattened rows go into `raw.<source>_*` tables, **partitioned by data date**, with metadata columns (`_source`, `_partition_key`, `_ingested_at`, `_request_url`, `_payload_hash`).
-   - **BigQuery**: a **load job with `WRITE_TRUNCATE` on the partition decorator** (`table$20240306`). This replaces exactly one day atomically, is idempotent, needs no DML and costs nothing (load jobs are free).
-   - **DuckDB**: delete-then-insert for the partition inside one transaction.
-4. **Transform (dbt)**: staging (rename, cast, one model per raw table), intermediate (union sources, apply precedence, forward fill, derive historical gold), marts (star schema), then analytics marts shaped for Looker Studio.
-5. **Serve**: Looker Studio connects to the BigQuery `analytics` dataset only.
+2. **Land (bronze)**: raw API responses are written unchanged as JSON to `data/raw/{source}/{partition}.json` on the machine running Airflow. Raw files are immutable, so we can re-load without calling the APIs again.
+3. **Load (raw schema)**: flattened rows go into `raw.<source>_*` tables with a data-date column and metadata columns (`_source`, `_partition_key`, `_ingested_at`, `_request_url`, `_payload_hash`). One writer serves both targets, because MotherDuck is DuckDB: **delete-then-insert for the partition key inside one transaction**, so a rerun replaces exactly that slice. The target is a connection string: a local file (`data/warehouse/egp.duckdb`) or `md:egp` for MotherDuck.
+4. **Transform (dbt)**: staging (rename, cast, one model per raw table), intermediate (union sources, apply precedence, forward fill, derive historical gold), marts (star schema), then analytics marts shaped for the dashboard.
+5. **Serve**: an Evidence project in `dashboard/` queries the `analytics` schema at build time and bundles the results into a static site. A GitHub Actions workflow rebuilds it daily after the pipeline run and publishes it to GitHub Pages. Viewers never touch the database.
 
 **Why ELT**: Python does as little as possible (fetch, validate, land, load). All business logic lives in dbt SQL, where it is versioned, tested and documented in one place.
 
@@ -111,21 +111,21 @@ World Bank │─► extract ─► validate ───────────�
 | Language and env | **Python 3.12 + uv** | Fast, one lockfile, same behavior on Windows, Linux and Docker |
 | HTTP | **httpx + tenacity** | httpx is easy to mock with `respx`, and tenacity gives retries with backoff on 429/5xx |
 | Contracts | **pydantic v2** | One model per API response is both the validator and the documentation |
-| Raw landing | **fsspec + gcsfs** | The same code writes to `data/raw/` or `gs://bucket/raw/` by changing one URL |
+| Raw landing | **pathlib** (standard library) | Raw files live in `data/raw/` next to Airflow. No cloud bucket is needed, so no extra library |
 | Orchestration | **Apache Airflow 3.x** (official Docker image, docker compose) | Industry standard. TaskFlow API keeps DAGs as plain Python, **Assets** give data-aware scheduling (dbt runs when raw data lands), and backfills are available from the UI, CLI and REST API |
 | dbt in Airflow | **Astronomer Cosmos** (`DbtTaskGroup`) | Turns each dbt model and its tests into Airflow tasks, so a failed model is visible and retryable on its own instead of one opaque `dbt build` task |
-| Warehouse (prod) | **BigQuery** (free tier with billing enabled) | Looker Studio's native connector. 10 GB storage and 1 TB of queries per month are free, far above what we need |
+| Warehouse (prod) | **MotherDuck** (free plan, no card) | Hosted DuckDB: the same engine and SQL as dev and CI. 10 GB storage and 10 compute hours a month are free, far above what we need |
 | Warehouse (dev/CI) | **DuckDB** | No credentials, runs in milliseconds, so every test and CI run is free and offline |
-| Transform | **dbt-core** + **dbt-bigquery** + **dbt-duckdb** (plus dbt-utils, dbt-expectations) | One dbt project, two targets. Incremental models, unit tests, data tests, model contracts, docs and lineage |
-| Dashboard | **Looker Studio** (free) | Shareable public link with no server to run, connects straight to BigQuery |
+| Transform | **dbt-core** + **dbt-duckdb** (plus dbt-utils, dbt-expectations) | One dbt project, one adapter, one SQL dialect. The `dev` target is a local file and `prod` is `md:egp`. Incremental models, unit tests, data tests, model contracts, docs and lineage |
+| Dashboard | **Evidence** (open source, SQL + Markdown) on **GitHub Pages** | Dashboard pages are code in Git, reviewed and tested like the rest. The build bundles query results into a static site, so it is free to host, fast, and needs no database connection for viewers |
 | Packaging | **Docker + docker compose** | One command brings up Airflow anywhere. Airflow doesn't run natively on Windows, so Docker is required for it |
 | Quality gates | **ruff, mypy, pytest, sqlfluff, pre-commit** | Lint and type errors are caught before tests run |
-| CI | **GitHub Actions** | Lint, unit tests, DAG tests, `dbt build` on DuckDB with fixture data, Docker image build |
+| CI | **GitHub Actions** | Lint, unit tests, DAG tests, `dbt build` on DuckDB with fixture data, Docker image build, Evidence build. A second workflow rebuilds and deploys the dashboard daily |
 | Task runner | **just** (justfile) | Works on Windows (`winget install just`), unlike `make` |
 
-### Important BigQuery note
+### Important MotherDuck note
 
-The **BigQuery sandbox** (no billing account) is **not enough**: it deletes tables after 60 days and doesn't allow DML, which breaks incremental models. The plan needs a GCP project **with billing enabled**. At our volume, usage stays inside the free tier, so the expected cost is **$0**. A budget alert at $1 is part of the setup checklist.
+We stay on the free **Lite** plan **without a credit card**, which keeps the bill at $0 by design: MotherDuck can't charge overages when there is no card. Access uses a **token** in the `MOTHERDUCK_TOKEN` env var (in `.env` locally, a GitHub Actions secret for the dashboard build). It is never committed.
 
 ---
 
@@ -146,18 +146,17 @@ This section is for reading the plan without already knowing the tools. It follo
 - Every response is checked against this description, called a **contract**. If the API changes a field name or sends text where a number should be, the pipeline stops with a clear error instead of quietly loading garbage.
 - **Why it matters**: bad data caught at the door is much cheaper to fix than bad numbers discovered on the dashboard weeks later.
 
-### Step 3: Keep an untouched copy (raw JSON files + fsspec, Google Cloud Storage)
+### Step 3: Keep an untouched copy (raw JSON files)
 
-- The API answer is saved **exactly as received** as a JSON file, one file per source per day, for example `raw/frankfurter/2024-03-06.json`.
-- **fsspec** is a library that lets the same line of code save to a folder on your laptop or to **Google Cloud Storage (GCS)**, Google's file storage in the cloud. We switch between them with one setting.
+- The API answer is saved **exactly as received** as a JSON file, one file per source per day, for example `data/raw/frankfurter/2024-03-06.json`.
 - **Why it matters**: if we find a bug in our transformation logic later, we can rebuild everything from these files without calling the APIs again. It's the pipeline's receipt box.
 
-### Step 4: Load into the warehouse (BigQuery in prod, DuckDB locally)
+### Step 4: Load into the warehouse (MotherDuck in prod, DuckDB locally)
 
 - A **data warehouse** is a database built for analysis: it's very fast at questions like "average USD price per year since 1994" over millions of rows.
-- **BigQuery** is Google's cloud warehouse. It's where the real data lives, and it's what Looker Studio reads. You don't manage any server, and at our size it's free.
-- **DuckDB** is a tiny warehouse that is just one file on your computer. We use it for development and tests because it needs no internet, no account and no cost, and it understands almost the same SQL.
-- At this step, Python flattens the JSON into rows and loads them into **raw tables** (one per source). Each day's data goes into its own **partition** (a labeled slice of the table). Reloading a day **replaces** that slice instead of adding a second copy. That property is called **idempotent**: running it once or ten times gives the same result.
+- **DuckDB** is a tiny warehouse that is just one file on your computer. We use it for development and tests because it needs no internet, no account and no cost.
+- **MotherDuck** is DuckDB hosted in the cloud. It's where the real data lives, and it's what the dashboard build reads. Because it *is* DuckDB, the exact same SQL runs on your laptop, in CI and in prod: switching is one connection string (`data/warehouse/egp.duckdb` vs `md:egp`).
+- At this step, Python flattens the JSON into rows and loads them into **raw tables** (one per source). Each day's data is a **partition** (a labeled slice of the table). Reloading a day **replaces** that slice instead of adding a second copy. That property is called **idempotent**: running it once or ten times gives the same result.
 
 ### Step 5: Transform into clean, useful tables (dbt)
 
@@ -184,11 +183,13 @@ This section is for reading the plan without already knowing the tools. It follo
 - **docker compose** starts several containers together with one command (`docker compose up`): Airflow's web server, scheduler and helpers, plus the small **Postgres** database Airflow uses to remember its own run history (not our data).
 - **Why it matters for you**: Airflow doesn't run natively on Windows. Docker Desktop (with WSL2) makes it run on your laptop exactly as it would on a Linux server.
 
-### Step 8: Show the story (Looker Studio)
+### Step 8: Show the story (Evidence + GitHub Pages)
 
-- **Looker Studio** is Google's free dashboard tool, used in the browser. You connect it to BigQuery, pick a table, and drag charts onto a page.
-- It reads only the final **analytics** tables, which are already joined and shaped for charts, so the dashboard stays simple and fast.
-- **Why it's here**: it's free, needs no server, and gives a public link you can put on your CV or LinkedIn.
+- **Evidence** is an open-source dashboard tool where each page is a Markdown file with SQL queries and chart components in it. It lives in the repo, so dashboard changes are reviewed and tested like code.
+- It reads only the final **analytics** tables, which are already joined and shaped for charts, so the pages stay simple.
+- At **build time** it runs those queries against MotherDuck and bundles the results into a **static website**. Filters and dropdowns still work, because the data travels with the page and runs in the viewer's browser.
+- A GitHub Actions workflow rebuilds the site every morning after the pipeline run and publishes it to **GitHub Pages**, GitHub's free website hosting.
+- **Why it's here**: it's free, needs no server or live database connection, loads fast, and gives a public link you can put on your CV or LinkedIn.
 
 ### Supporting tools (used at every step)
 
@@ -234,9 +235,9 @@ currency-pipeline/
 ├── docs/
 │   ├── PLAN.md                    # this document
 │   ├── architecture.md
-│   ├── setup_gcp.md               # project, billing, budget alert, service account, datasets
+│   ├── setup_motherduck.md        # account (free Lite plan, no card), token, database
 │   ├── data_dictionary.md         # generated from dbt docs
-│   └── adr/                       # 0001-airflow, 0002-bigquery-looker, 0003-gold-fallback ...
+│   └── adr/                       # 0001-airflow, 0002-motherduck-evidence, 0003-gold-fallback ...
 ├── src/egp_pipeline/              # plain Python, no Airflow imports (testable on Windows natively)
 │   ├── config.py                  # pydantic-settings, reads env vars
 │   ├── sources/                   # API clients (extract only)
@@ -247,10 +248,8 @@ currency-pipeline/
 │   │   └── world_bank.py
 │   ├── contracts/                 # pydantic models per API response
 │   └── load/
-│       ├── raw_store.py           # land raw JSON via fsspec
-│       ├── warehouse.py           # WarehouseWriter interface
-│       ├── bigquery_writer.py
-│       └── duckdb_writer.py
+│       ├── raw_store.py           # land raw JSON in data/raw/
+│       └── duckdb_writer.py       # one writer: local DuckDB file or md:egp
 ├── dags/                          # thin Airflow wrappers that call src/
 │   ├── egp_fx_daily.py
 │   ├── egp_metals_crypto_daily.py
@@ -260,14 +259,14 @@ currency-pipeline/
 │   ├── egp_dbt_build.py           # Cosmos task group, scheduled on raw Assets
 │   └── common/                    # default_args, asset definitions, callbacks
 ├── dbt/
-│   ├── dbt_project.yml / profiles.yml (env-driven: dev=duckdb, prod=bigquery) / packages.yml
+│   ├── dbt_project.yml / profiles.yml (env-driven: dev=local duckdb file, prod=md:egp) / packages.yml
 │   ├── seeds/                     # assets.csv, economic_events.csv, indicators.csv, sources.csv
 │   ├── models/
 │   │   ├── staging/{frankfurter,currency_api,gold_history,world_bank}/
 │   │   ├── intermediate/
 │   │   ├── marts/core/            # dims + facts
-│   │   └── marts/analytics/       # Looker Studio tables
-│   ├── macros/                    # cross-database helpers
+│   │   └── marts/analytics/       # tables the dashboard reads
+│   ├── macros/
 │   └── tests/                     # singular SQL tests
 ├── tests/
 │   ├── fixtures/                  # recorded API responses (JSON)
@@ -276,7 +275,8 @@ currency-pipeline/
 │   ├── integration/               # loads into temp DuckDB, idempotency
 │   ├── dags/                      # DAG import, structure and task tests (run inside Docker)
 │   └── e2e/                       # one date through extract → load → dbt on DuckDB, no network
-├── dashboards/looker_studio/      # report link, page specs, screenshots
+├── dashboard/                     # Evidence project: pages/*.md, sources, package.json
+├── .github/workflows/dashboard.yml  # daily Evidence build + GitHub Pages deploy
 └── data/                          # gitignored: raw/ and warehouse/egp.duckdb
 ```
 
@@ -314,13 +314,13 @@ All facts join through a shared `dim_date`, which lets daily, monthly and yearly
 
 | Table | Grain | Measures | Load |
 |---|---|---|---|
-| `fct_daily_asset_price` | one row per **date × asset** (observed daily data only) | `egp_per_unit`, `units_per_egp`, `is_forward_filled`, `source_key` | **Incremental**. BigQuery: `insert_overwrite` on the date partition, clustered by `asset_key`. DuckDB: `delete+insert` on `(date_key, asset_key)`. A 7-day lookback picks up late corrections |
+| `fct_daily_asset_price` | one row per **date × asset** (observed daily data only) | `egp_per_unit`, `units_per_egp`, `is_forward_filled`, `source_key` | **Incremental**, `delete+insert` on `(date_key, asset_key)` (same on DuckDB and MotherDuck). A 7-day lookback picks up late corrections |
 | `fct_monthly_asset_price` | one row per **month × asset** | `egp_per_unit_avg`, `egp_per_unit_month_end`, `is_derived` (true for derived historical gold), `source_key` | Incremental by month |
 | `fct_yearly_macro` | one row per **year × indicator** | `value`, joined to `dim_date` on the year-end date | Full refresh (under 1k rows) |
 
-### Analytics marts (what Looker Studio reads)
+### Analytics marts (what the dashboard reads)
 
-Looker Studio works best with wide, pre-joined tables, so each dashboard page reads one flat mart:
+Dashboard pages stay simplest with wide, pre-joined tables, so each Evidence page reads one flat mart:
 
 - `mart_egp_purchasing_power`: the value of 1,000 EGP held since a start date, in USD, gold and BTC terms.
 - `mart_asset_returns_yearly`: the nominal yearly return of each asset in EGP, the **real return** (deflated by CPI), and the ranking per year.
@@ -344,12 +344,12 @@ The rule for every task: **write the failing test, see it fail for the right rea
 |---|---|---|
 | **1. Ingestion units** | pytest + **respx** (mocks httpx) + recorded JSON fixtures | The right URL and params are built. Long ranges are split into yearly chunks. 429 and 5xx are retried with backoff, and other 4xx errors fail fast. A currency-api 404 for a missing date means "no data", not a crash. Fiat codes from currency-api are filtered out. The gold client parses monthly and daily rows. |
 | **2. Contracts** | pydantic + pytest; `@pytest.mark.live` for real calls | Every fixture parses into its contract, and a renamed field or changed type fails. **Live contract tests** run nightly in CI (not on every push), so we notice when an API changes shape. |
-| **3. Load / warehouse** | pytest + temp DuckDB; BigQuery writer tested with a mocked `google.cloud.bigquery.Client` | Raw JSON lands in the right path. **Loading the same partition twice gives the same rows (idempotency)**. Metadata columns are filled. The BigQuery writer builds a load job with `WRITE_TRUNCATE` and the right partition decorator. A failed load leaves no partial partition. |
+| **3. Load / warehouse** | pytest + temp DuckDB file | Raw JSON lands in the right path. **Loading the same partition twice gives the same rows (idempotency)**. Metadata columns are filled. A failed load rolls back and leaves no partial partition. The same writer code runs against MotherDuck in prod, so no second implementation needs testing. |
 | **4. dbt models** | **dbt unit tests** (`unit_tests:` in YAML) for logic; data tests for outputs | *Unit*: rate inversion, the precedence rule, forward fill, gold derivation, real return, and event windows, each checked against small hand-written inputs. *Data*: `unique` and `not_null` on keys, `relationships` from facts to dims, `accepted_values` on `asset_class`, `egp_per_unit > 0`, no gap over 5 days in the daily series, derived vs observed gold within tolerance, and source freshness (fail if no new FX in 4 days). **Model contracts** are enforced on analytics marts, so dashboard columns can't change silently. |
 | **5. Airflow DAGs** | pytest inside the Airflow container (`just test-dags`) | Every DAG imports with no errors (DagBag test). The expected DAG ids, tasks, dependencies, schedules, `catchup`, retries and tags are set. Each task calls the right `src/` function for its data interval (mocked). Assets wire raw loads to the dbt DAG. `dag.test()` runs a full DAG for one date against fixtures. |
 | **6. End to end** | pytest, fixtures only, no network, DuckDB | One date goes through extract, land, load and `dbt build`, and the marts are non-empty and pass all tests. Runs in CI on every push. |
-| **7. Cross-warehouse** | `dbt compile --target prod` in CI | The same models compile for BigQuery, which catches DuckDB-only SQL early. An optional manual CI job runs `dbt build` against a BigQuery CI dataset. |
-| **8. Dashboard** | dbt contracts + `exposure` | Each Looker Studio page is declared as a dbt exposure that depends on its mart, so lineage shows which page breaks if a model changes. |
+| **7. Prod target** | manual CI job with the `MOTHERDUCK_TOKEN` secret | `dbt build --target prod` against a separate MotherDuck CI database. Dev and prod run the same engine, so this checks credentials and the connection, not SQL portability. |
+| **8. Dashboard** | dbt contracts + `exposure` + Evidence build in CI | Each Evidence page is declared as a dbt exposure that depends on its mart, so lineage shows which page breaks if a model changes. CI builds the Evidence site against the e2e DuckDB file, so a broken query or renamed column fails the build before it reaches GitHub Pages. |
 
 **Test pyramid target**: many fast unit tests (under 5 s total), dozens of integration tests on DuckDB (under 30 s), a handful of DAG tests, and one e2e test. Coverage gate of 85% on `src/`.
 
@@ -384,13 +384,14 @@ The rule for every task: **write the failing test, see it fail for the right rea
 | Gold USD history | **under 1k rows** monthly, plus recent daily rows |
 | World Bank rows | 5–10 indicators × 65 years ≈ **under 1k rows** |
 | `fct_daily_asset_price` after forward fill | about 12k days × 6 fiat plus recent metals/crypto ≈ **80–100k rows** |
-| Total BigQuery storage | **under 100 MB** (free tier is 10 GB) |
-| Query cost | each Looker Studio page scans a few MB, so thousands of views a month stay inside the free 1 TB |
+| Total MotherDuck storage | **under 100 MB** (free plan is 10 GB) |
+| MotherDuck compute | one daily load + `dbt build` + one dashboard build: a few compute minutes a day, inside the free 10 hours a month |
+| Dashboard viewing | static files on GitHub Pages, so views cost no database compute at all |
 | Daily run | under 10 API calls, about **2–4 minutes** end to end, mostly Airflow and dbt task startup |
 | Full historical backfill | about 33 Frankfurter calls plus one call per currency-api date: roughly **10–20 minutes** with 8 parallel runs |
 | Local machine | the Airflow stack in Docker needs about **4 GB RAM** (Docker Desktop on Windows: give WSL2 at least 4–6 GB) |
 
-**Headroom**: data volume is tiny for BigQuery. The real limits are the **politeness limits of the free APIs** and Airflow's per-task overhead, not storage or compute.
+**Headroom**: data volume is tiny for MotherDuck. The real limits are the **politeness limits of the free APIs** and Airflow's per-task overhead, not storage or compute.
 
 ---
 
@@ -398,13 +399,13 @@ The rule for every task: **write the failing test, see it fail for the right rea
 
 1. **Docker first**: `docker compose up` starts the full Airflow stack with our code baked into the image. It runs the same on Windows (Docker Desktop + WSL2), macOS, Linux or a cloud VM.
 2. **Native dev where possible**: `src/` and dbt-on-DuckDB run natively on Windows with `uv`, so most of the TDD loop is fast and needs no Docker.
-3. **All configuration through env vars** (`pydantic-settings`, `.env.example`): warehouse target, GCP project and datasets, raw store URL, quote currencies, concurrency, date ranges.
-4. **Two warehouses, one codebase**:
-   - Python: a `WarehouseWriter` interface with `DuckDBWriter` and `BigQueryWriter`, chosen by config and tested against the same interface tests.
-   - dbt: `dev` (DuckDB) and `prod` (BigQuery) targets. Models use dbt's cross-database macros, and the incremental strategy is chosen per adapter in one macro.
-   - Raw storage: `RAW_STORE_URL=file://data/raw` locally, `gs://<bucket>/raw` in prod.
-5. **Secrets**: the GCP service-account key is mounted into the container from outside the repo (`GOOGLE_APPLICATION_CREDENTIALS`), never committed. The `.gitignore` and a pre-commit secret scan enforce this.
-6. **Cloud deployment path** (later): the same image runs on a small VM, or on Google Cloud Composer, which is managed Airflow, if this ever needs to run unattended.
+3. **All configuration through env vars** (`pydantic-settings`, `.env.example`): warehouse connection string, MotherDuck token, raw data folder, quote currencies, concurrency, date ranges.
+4. **One engine, two locations**:
+   - Python: one DuckDB writer. `WAREHOUSE_PATH=data/warehouse/egp.duckdb` locally and `md:egp` in prod. Nothing else changes.
+   - dbt: one `dbt-duckdb` adapter, with `dev` (local file) and `prod` (`md:egp`) targets. No cross-database macros are needed.
+   - Raw storage: `data/raw/` on the machine that runs Airflow.
+5. **Secrets**: `MOTHERDUCK_TOKEN` lives in `.env` (gitignored) for Airflow and in a GitHub Actions secret for the dashboard build. It is never committed. The `.gitignore`, the pre-commit gitleaks hook and the CI secret scan enforce this. The repo is public, so this matters.
+6. **Cloud deployment path** (later): the same image runs on any small VM if this ever needs to run unattended. MotherDuck and GitHub Pages already run in the cloud.
 7. **More sources or countries**: adding a source means one client, one contract, one staging folder and tests. The base currency is a config value, so the same pipeline can track another currency (for example NGN or TRY).
 
 ---
@@ -414,14 +415,14 @@ The rule for every task: **write the failing test, see it fail for the right rea
 | Phase | Deliverable | Done when |
 |---|---|---|
 | 0. Data probe ✅ | A short script that checks real coverage: EGP history in Frankfurter v2 (provider, gaps), the **first date currency-api has EGP and XAU**, the gold USD history's grain by period, and World Bank indicator codes | Coverage numbers written into this plan |
-| 1. Skeleton | uv project, ruff/mypy/pytest, pre-commit, CI on an empty suite, justfile, Airflow Dockerfile and compose | CI is green, Airflow UI opens locally |
-| 2. GCP setup | `docs/setup_gcp.md`: project, billing, $1 budget alert, service account with least privilege, `raw`/`staging`/`marts`/`analytics` datasets, GCS bucket | A smoke script lists the datasets |
+| 1. Skeleton ✅ | uv project, ruff/mypy/pytest, pre-commit, CI on an empty suite, justfile, Airflow Dockerfile and compose | CI is green, Airflow UI opens locally |
+| 2. MotherDuck setup | `docs/setup_motherduck.md`: free Lite account with no card, an access token in `.env` and as a GitHub secret, an `egp` database with `raw`/`staging`/`marts`/`analytics` schemas | A smoke script connects with the token and lists the schemas |
 | 3. Ingestion | 4 clients + contracts + fixtures, tests first | Unit and contract tests pass |
-| 4. Landing and load | raw store, DuckDB and BigQuery writers, idempotency tests | Loading the same partition twice is tested and identical |
-| 5. dbt | seeds, staging, intermediate, star schema, analytics marts, unit and data tests | `dbt build` green on DuckDB fixtures, `dbt compile` green for BigQuery |
+| 4. Landing and load | raw store, DuckDB writer (local file and MotherDuck), idempotency tests | Loading the same partition twice is tested and identical |
+| 5. dbt | seeds, staging, intermediate, star schema, analytics marts, unit and data tests | `dbt build` green on DuckDB fixtures and against MotherDuck |
 | 6. Airflow | DAGs, Assets, Cosmos task group, DAG tests | e2e test passes, a backfill runs from the UI |
-| 7. History load | full backfill into BigQuery | Row counts match section 8 estimates, all dbt tests pass in prod |
-| 8. Dashboard | Looker Studio report (4 pages), dbt exposures | Public link and screenshots in README |
+| 7. History load | full backfill into MotherDuck | Row counts match section 8 estimates, all dbt tests pass in prod |
+| 8. Dashboard | Evidence project (4 pages), dbt exposures, CI build, daily GitHub Pages deploy workflow | Public GitHub Pages link and screenshots in README |
 | 9. Polish | README, architecture diagram, ADRs, dbt docs published to GitHub Pages | A reviewer can follow the README and run it locally |
 
 ---
@@ -431,19 +432,20 @@ The rule for every task: **write the failing test, see it fail for the right rea
 1. **Gold history grain.** The fallback is monthly from 1994-01 to 2024-02. Daily gold starts on 2024-03-02 from currency-api. The dashboard labels the older part as monthly and derived.
 2. **Gold source reliability.** freegoldapi.com is a community project and its feed stopped updating on 2026-02-20 (seen in phase 0). We only need its frozen World Bank monthly rows, so this doesn't block us. The client sits behind the same contract as a World Bank Pink Sheet reader, so the source can be swapped without touching dbt.
 3. **Official vs parallel-market rate.** Before each float, the official rate understated the real devaluation. Free APIs only give official rates, and the dashboard will say so.
-4. **Frankfurter rate limiting.** Phase 0 got HTTP 429 on 5 of 33 rapid yearly calls. The ingester must pause between calls and honor `Retry-After` with longer backoff, and a test will cover this.
-5. **GCP billing requirement.** BigQuery needs a billing-enabled project (sandbox tables expire after 60 days and block DML). Expected cost is $0, with a budget alert as a guard.
+4. **Frankfurter rate limiting.** Phase 0 got HTTP 429 on 5 of 33 rapid yearly calls. The ingester must pause between calls and honor `Retry-After` with longer backoff, and a test will cover this. Confirmed in phase 1: with a 2 s pause and `Retry-After` handling, the probe got 33 of 33 calls and 0 gaps.
+5. **MotherDuck free-plan limits.** The Lite plan gives 10 GB and 10 compute hours a month, and MotherDuck could change its free terms. Our use is far below the limits, and with no card on file nothing can be billed. If MotherDuck ever stops being free, the pipeline falls back to a local DuckDB file with no code changes, only a different connection string.
 6. **Free APIs have no SLA.** Retries, raw landing and freshness tests limit the impact.
+7. **Dashboard freshness.** The Evidence site shows data as of its last build. The daily deploy runs after the pipeline (06:00 Cairo), and every page shows its build time so viewers know how fresh the data is.
 
 ---
 
 ## 12. Future improvements
 
 - **Alerting**: Airflow failure callbacks and dbt freshness results sent to Slack or email.
-- **Data observability**: dbt test results stored in a table and shown as a "pipeline health" page in Looker Studio.
+- **Data observability**: dbt test results stored in a table and shown as a "pipeline health" page in the dashboard.
 - **Parallel-market EGP rate** to show the gap with the official rate before each float.
-- **Infrastructure as code** (Terraform) for the GCP project, datasets, bucket, service account and budget.
-- **Managed deployment** on Cloud Composer or a small VM so it runs unattended every day.
+- **Managed deployment** on a small VM so Airflow runs unattended every day, and the dashboard deploy is triggered by the pipeline instead of on a schedule.
+- **Live dashboard option**: if live queries are ever needed, a BI tool with a DuckDB/MotherDuck connector can sit next to the static site.
 - **Lineage** with OpenLineage (Airflow has a built-in provider) and Marquez.
 - **Multi-currency mode**: run the same pipeline for several emerging-market currencies and compare them.
 - **Forecasting mart** (simple ARIMA/Prophet) on USD/EGP as an analytics extra.
