@@ -8,7 +8,7 @@ Airflow 3 orchestrates Python extract-and-load steps and a dbt project on DuckDB
 in development and CI, and MotherDuck (hosted DuckDB) in production. An Evidence dashboard is
 built from the analytics tables and published to GitHub Pages.
 
-> Status: **phase 1 (project skeleton) done**. See [docs/PLAN.md](docs/PLAN.md) for the full
+> Status: **phase 2 (MotherDuck setup)**. See [docs/PLAN.md](docs/PLAN.md) for the full
 > plan, data sources, star schema and phase list.
 
 ## Quickstart
@@ -22,6 +22,7 @@ just check     # ruff, mypy (strict), pytest with an 85% coverage gate
 just env       # create .env with generated secrets
 just up        # build the image and start Airflow on http://localhost:8080
 just down      # stop Airflow
+just md-setup  # create the MotherDuck database and schemas (see docs/setup_motherduck.md)
 ```
 
 Run `just` to list every recipe.
