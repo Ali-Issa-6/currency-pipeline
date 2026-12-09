@@ -41,8 +41,8 @@ hooks:
 build:
     docker compose build
 
-# Start Airflow (UI on http://localhost:8080)
-up: build
+# Start Airflow (UI on http://localhost:8080). Creates .env first if missing.
+up: env build
     docker compose up -d
 
 # Stop Airflow (keeps the metadata DB volume)
