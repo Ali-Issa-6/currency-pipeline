@@ -4,11 +4,12 @@ A daily batch ELT pipeline that tells one story: **how the Egyptian pound lost v
 the 2016 and 2024 floats, and what held value instead** (USD, gold, crypto), in nominal and
 real (inflation-adjusted) terms.
 
-Airflow 3 orchestrates Python extract-and-load steps and a dbt project. BigQuery serves a
-Looker Studio dashboard, and DuckDB runs the same dbt project locally and in CI.
+Airflow 3 orchestrates Python extract-and-load steps and a dbt project on DuckDB: a local file
+in development and CI, and MotherDuck (hosted DuckDB) in production. An Evidence dashboard is
+built from the analytics tables and published to GitHub Pages.
 
-> Status: **phase 1 (project skeleton)**. See [docs/PLAN.md](docs/PLAN.md) for the full plan,
-> data sources, star schema and phase list.
+> Status: **phase 1 (project skeleton) done**. See [docs/PLAN.md](docs/PLAN.md) for the full
+> plan, data sources, star schema and phase list.
 
 ## Quickstart
 
