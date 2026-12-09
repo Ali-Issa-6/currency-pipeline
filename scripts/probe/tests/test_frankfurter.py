@@ -1,6 +1,7 @@
 """Tests for the Frankfurter probe. A fake fetcher replaces the network."""
 import unittest
 from datetime import date
+from unittest import mock
 from urllib.parse import urlparse, parse_qs
 
 from scripts.probe import common, frankfurter
@@ -64,6 +65,33 @@ class ParseTests(unittest.TestCase):
 
 class ProbeTests(unittest.TestCase):
     TODAY = date(2024, 3, 8)
+
+    def setUp(self):
+        patcher = mock.patch.object(frankfurter, "PAUSE_SECONDS", 0)  # keep the suite fast
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_pauses_between_yearly_calls(self):
+        fetch, _ = make_fetcher()
+        sleeps = []
+        with mock.patch.object(frankfurter, "PAUSE_SECONDS", 1.5), \
+                mock.patch.object(frankfurter.time, "sleep", sleeps.append):
+            frankfurter.probe(fetch, self.TODAY)
+        self.assertEqual(sleeps, [1.5] * (2024 - 1994))  # between 31 calls, not before the first
+
+    def test_one_failed_year_fails_reachable_check(self):
+        good, _ = make_fetcher({1999: [date(1999, 1, 4)], 2024: [date(2024, 3, 8)]})
+
+        def fetch(url):
+            if "from=2016-01-01" in url:
+                return common.FetchResult(None, None, url, error="HTTP 429")
+            return good(url)
+
+        r = frankfurter.probe(fetch, self.TODAY)
+        c = check(r, "range endpoint reachable")
+        self.assertFalse(c["passed"])
+        self.assertIn("30/31", c["detail"])
+        self.assertEqual(r["status"], "failed")
 
     def test_yearly_chunk_urls(self):
         fetch, seen = make_fetcher()

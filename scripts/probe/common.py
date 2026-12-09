@@ -35,6 +35,7 @@ def fetch_json(url: str, timeout: float = 30.0, retries: int = 3, backoff: float
     """GET a URL and parse JSON. Retries on network errors, 429 and 5xx. Never raises."""
     last_error = None
     for attempt in range(retries):
+        wait = backoff * (2 ** attempt)
         try:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
             with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -42,11 +43,15 @@ def fetch_json(url: str, timeout: float = 30.0, retries: int = 3, backoff: float
         except urllib.error.HTTPError as e:
             if e.code == 429 or e.code >= 500:
                 last_error = f"HTTP {e.code}"
+                retry_after = e.headers.get("Retry-After", "") if e.headers else ""
+                if retry_after.isdigit():  # the HTTP-date form is rare; backoff covers it
+                    wait = float(retry_after)
             else:
                 return FetchResult(e.code, None, url, error=f"HTTP {e.code}")
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
             last_error = repr(e)
-        time.sleep(backoff * (2 ** attempt))
+        if attempt < retries - 1:
+            time.sleep(wait)
     return FetchResult(None, None, url, error=last_error)
 
 

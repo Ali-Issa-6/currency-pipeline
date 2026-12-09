@@ -8,6 +8,7 @@ also accepts the older v1 shape {"base":..., "rates": {date: {quote: rate}}}.
 """
 from __future__ import annotations
 
+import time
 from collections import defaultdict
 from datetime import date, timedelta
 from typing import Optional
@@ -19,6 +20,7 @@ QUOTES = ["USD", "EUR", "GBP", "SAR", "AED", "CNY"]
 START_YEAR = 1994
 MAX_GAP_DAYS = 5
 MAX_GAPS_LISTED = 20
+PAUSE_SECONDS = 2.0  # between yearly calls: back-to-back calls get HTTP 429
 # Dates where the EGP floated, to eyeball the rate direction.
 SAMPLE_DATES = ["2016-11-02", "2016-11-04", "2024-03-05", "2024-03-07"]
 
@@ -76,6 +78,8 @@ def probe(fetch: common.Fetcher = common.fetch_json, today: date | None = None) 
 
     # 1. Yearly range calls. Failures are counted, never raised.
     for year in range(START_YEAR, today.year + 1):
+        if calls:
+            time.sleep(PAUSE_SECONDS)
         calls += 1
         try:
             res = fetch(_rates_url(year, today))
@@ -140,7 +144,7 @@ def probe(fetch: common.Fetcher = common.fetch_json, today: date | None = None) 
         result["notes"].append(f"providers endpoint error: {exc!r}")
 
     # 5. Checks.
-    common.add_check(result, "range endpoint reachable", failed < calls,
+    common.add_check(result, "range endpoint reachable", failed == 0,
                      f"{calls - failed}/{calls} yearly calls succeeded")
     first = overall["first"]
     common.add_check(result, "EGP history starts by 2000-01-01",
