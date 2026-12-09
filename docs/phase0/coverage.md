@@ -1,6 +1,6 @@
 # Phase 0 data coverage report
 
-Generated: 2026-12-09T03:01:28+00:00
+Generated: 2026-12-09T18:09:01+00:00
 
 | Source | Status | Checks passed |
 |---|---|---|
@@ -13,7 +13,7 @@ Generated: 2026-12-09T03:01:28+00:00
 
 ### Checks
 
-- **PASS** range endpoint reachable (27/33 yearly calls succeeded)
+- **PASS** range endpoint reachable (33/33 yearly calls succeeded)
 - **PASS** EGP history starts by 2000-01-01 (overall first date: 1994-03-24)
 - **PASS** data is recent (last date: 2026-12-09, today: 2026-12-09)
 - **PASS** all 6 quotes present (all present)
@@ -25,122 +25,64 @@ Generated: 2026-12-09T03:01:28+00:00
   "overall_first": "1994-03-24",
   "overall_last": "2026-12-09",
   "yearly_calls": 33,
-  "failed_calls": 6,
+  "failed_calls": 0,
   "quotes": {
     "USD": {
       "first": "1994-03-24",
       "last": "2026-12-09",
-      "count": 9472,
-      "gap_count": 2,
-      "gaps": [
-        {
-          "after": "2014-12-31",
-          "before": "2020-01-01",
-          "days": 1827
-        },
-        {
-          "after": "2012-12-31",
-          "before": "2014-01-01",
-          "days": 366
-        }
-      ]
+      "count": 11661,
+      "gap_count": 0,
+      "gaps": []
     },
     "EUR": {
       "first": "1999-01-01",
       "last": "2026-12-09",
-      "count": 8014,
-      "gap_count": 2,
-      "gaps": [
-        {
-          "after": "2014-12-31",
-          "before": "2020-01-01",
-          "days": 1827
-        },
-        {
-          "after": "2012-12-31",
-          "before": "2014-01-01",
-          "days": 366
-        }
-      ]
+      "count": 10205,
+      "gap_count": 0,
+      "gaps": []
     },
     "GBP": {
       "first": "1994-03-24",
       "last": "2026-12-09",
-      "count": 9758,
-      "gap_count": 2,
-      "gaps": [
-        {
-          "after": "2014-12-31",
-          "before": "2020-01-01",
-          "days": 1827
-        },
-        {
-          "after": "2012-12-31",
-          "before": "2014-01-01",
-          "days": 366
-        }
-      ]
+      "count": 11949,
+      "gap_count": 0,
+      "gaps": []
     },
     "SAR": {
       "first": "1994-03-24",
       "last": "2026-12-09",
-      "count": 9108,
-      "gap_count": 2,
-      "gaps": [
-        {
-          "after": "2014-12-31",
-          "before": "2020-01-01",
-          "days": 1827
-        },
-        {
-          "after": "2012-12-31",
-          "before": "2014-01-01",
-          "days": 366
-        }
-      ]
+      "count": 11299,
+      "gap_count": 0,
+      "gaps": []
     },
     "AED": {
       "first": "1996-04-11",
       "last": "2026-12-09",
-      "count": 8924,
-      "gap_count": 2,
-      "gaps": [
-        {
-          "after": "2014-12-31",
-          "before": "2020-01-01",
-          "days": 1827
-        },
-        {
-          "after": "2012-12-31",
-          "before": "2014-01-01",
-          "days": 366
-        }
-      ]
+      "count": 11115,
+      "gap_count": 0,
+      "gaps": []
     },
     "CNY": {
       "first": "1994-03-24",
       "last": "2026-12-09",
-      "count": 9296,
-      "gap_count": 2,
-      "gaps": [
-        {
-          "after": "2014-12-31",
-          "before": "2020-01-01",
-          "days": 1827
-        },
-        {
-          "after": "2012-12-31",
-          "before": "2014-01-01",
-          "days": 366
-        }
-      ]
+      "count": 11487,
+      "gap_count": 0,
+      "gaps": []
     }
   },
   "sample_egp_per_usd": {
     "latest": {
       "date": "2026-12-09",
-      "usd_per_egp": 0.018517,
-      "egp_per_usd": 54.00442836312578
+      "usd_per_egp": 0.018508,
+      "egp_per_usd": 54.030689431597146
+    },
+    "2016-11-02": {
+      "usd_per_egp": 0.11282,
+      "egp_per_usd": 8.863676653075695
+    },
+    "2016-11-04": {
+      "usd_per_egp": 0.066179,
+      "egp_per_usd": 15.110533552939755
     },
     "2024-03-05": {
       "usd_per_egp": 0.032369,
@@ -189,12 +131,6 @@ Generated: 2026-12-09T03:01:28+00:00
 
 ### Notes
 
-- 2013: HTTP 429
-- 2015: HTTP 429
-- 2016: HTTP 429
-- 2017: HTTP 429
-- 2018: HTTP 429
-- 2019: HTTP 429
 - response shape seen: list
 
 ## currency_api
