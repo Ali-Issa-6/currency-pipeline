@@ -13,6 +13,7 @@ Every agent working on this repo, in Claude or in VS Code, follows these rules.
 1. **One phase at a time.** Work only on the current phase from section 10. Never start the next phase until Ali explicitly says to continue.
 2. **Reporting.** Send short progress reports during a phase (what's done, what's next, any blockers). At the end of each phase, send a full summary of everything built, every step taken and how to verify it, then stop and wait for Ali's review and approval.
 3. **A commit message after every phase**, following Conventional Commits (`feat:`, `test:`, `docs:`, `chore:`, `fix:`, `refactor:`), with a short body listing the changes.
+   - **Tests are committed first, then the implementation** (from 2026-12-10). A `test:` commit holds the tests and fixtures once they are written, and a following `feat:`/`fix:` commit holds the code that makes them pass. The history then shows red before green. CI on the tests-only commit is expected to be red, so push both commits together to keep the pushed head green.
 4. **Git flow.**
    - `main`: only tested, accepted work. Never commit directly to it.
    - `develop`: the integration branch where phases are tested together.

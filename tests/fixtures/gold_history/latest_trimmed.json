@@ -1,0 +1,92 @@
+[
+ {
+  "date": "1258-01-01",
+  "price": 0.89,
+  "source": "measuringworth_british (GBP)"
+ },
+ {
+  "date": "1259-01-01",
+  "price": 0.89,
+  "source": "measuringworth_british (GBP)"
+ },
+ {
+  "date": "1260-01-01",
+  "price": 0.89,
+  "source": "measuringworth_british (GBP)"
+ },
+ {
+  "date": "2025-01-02",
+  "price": 2658.89990234375,
+  "source": "yahoo_finance"
+ },
+ {
+  "date": "2025-01-03",
+  "price": 2645.0,
+  "source": "yahoo_finance"
+ },
+ {
+  "date": "1993-11-01",
+  "price": 373.83,
+  "source": "worldbank"
+ },
+ {
+  "date": "1993-12-01",
+  "price": 383.3,
+  "source": "worldbank"
+ },
+ {
+  "date": "1994-01-01",
+  "price": 386.88,
+  "source": "worldbank"
+ },
+ {
+  "date": "1994-02-01",
+  "price": 381.91,
+  "source": "worldbank"
+ },
+ {
+  "date": "1994-03-01",
+  "price": 384.13,
+  "source": "worldbank"
+ },
+ {
+  "date": "1994-04-01",
+  "price": 377.27,
+  "source": "worldbank"
+ },
+ {
+  "date": "1994-05-01",
+  "price": 381.43,
+  "source": "worldbank"
+ },
+ {
+  "date": "1994-06-01",
+  "price": 385.64,
+  "source": "worldbank"
+ },
+ {
+  "date": "2024-01-01",
+  "price": 2034.04,
+  "source": "worldbank"
+ },
+ {
+  "date": "2024-02-01",
+  "price": 2023.24,
+  "source": "worldbank"
+ },
+ {
+  "date": "2024-03-01",
+  "price": 2158.01,
+  "source": "worldbank"
+ },
+ {
+  "date": "2026-02-19",
+  "price": 4975.89990234375,
+  "source": "yahoo_finance"
+ },
+ {
+  "date": "2026-02-20",
+  "price": 5059.2998046875,
+  "source": "yahoo_finance"
+ }
+]
