@@ -6,6 +6,9 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "duckdb>=2.0,<2.1",
+    "httpx>=0.28,<0.30",
+    "pydantic>=2.14",
+    "tenacity>=9.1",
 ]
 
 [dependency-groups]
@@ -14,6 +17,7 @@ dev = [
     "pre-commit>=4.7",
     "pytest>=9.2",
     "pytest-cov>=7.1",
+    "respx>=0.23",
     "ruff>=0.17",
 ]
 
@@ -60,9 +64,9 @@ mypy_path = "src"
 # --- pytest -----------------------------------------------------------------
 [tool.pytest.ini_options]
 testpaths = ["tests", "scripts/probe/tests"]
-addopts = ["-ra", "--strict-markers", "--strict-config"]
+addopts = ["-ra", "--strict-markers", "--strict-config", "--import-mode=importlib", "-m", "not live"]
 markers = [
-    "live: calls real external APIs (run nightly, not on every push)",
+    "live: calls real external APIs (skipped by default; run with: just test-live)",
 ]
 
 [tool.coverage.run]
@@ -72,4 +76,4 @@ branch = true
 [tool.coverage.report]
 fail_under = 85
 show_missing = true
-exclude_also = ["if __name__ == .__main__.:"]
+exclude_also = ["if __name__ == .__main__.:", "raise AssertionError"]
