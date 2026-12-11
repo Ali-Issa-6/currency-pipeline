@@ -33,9 +33,9 @@ fmt:
 test *args:
     uv run pytest --cov {{args}}
 
-# Run only the tests that call the real APIs (network needed)
+# Run only the tests that call the real APIs and MotherDuck (network needed; .env loaded if present)
 test-live:
-    uv run pytest -m live
+    uv run {{ if path_exists(".env") == "true" { "--env-file .env" } else { "" } }} pytest -m live
 
 # Everything CI runs on Python
 check: lint test
